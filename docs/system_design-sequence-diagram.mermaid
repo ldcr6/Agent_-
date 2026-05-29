@@ -1,0 +1,60 @@
+sequenceDiagram
+    participant U as User
+    participant CA as ChatAPI
+    participant DMA as DialogueManagementAgent
+    participant LGW as LangGraphWorkflow
+    participant IRA as IntentRecognitionAgent
+    participant PRA as ProductRecommendationAgent
+    participant OIA as OrderInquiryAgent
+    participant ASA as AfterSalesAgent
+    participant DB as Database
+    
+    Note over U,DB: 用户发送消息流程
+    U->>CA: POST /api/chat {session_id, message}
+    CA->>DB: 获取/创建会话上下文
+    DB-->>CA: 返回会话数据
+    CA->>DMA: process(message, session_id)
+    DMA->>DB: 更新会话上下文
+    DMA->>LGW: invoke({message, context})
+    
+    Note over LGW,ASA: LangGraph工作流执行
+    LGW->>IRA: 调用意图识别
+    IRA->>IRA: 分析用户消息
+    IRA-->>LGW: 返回意图标签和置信度
+    
+    alt 意图为商品推荐
+        LGW->>PRA: 调用商品推荐
+        PRA->>DB: 查询商品目录
+        DB-->>PRA: 返回商品数据
+        PRA-->>LGW: 返回推荐结果
+    else 意图为订单查询
+        LGW->>OIA: 调用订单查询
+        OIA->>DB: 查询订单信息
+        DB-->>OIA: 返回订单数据
+        OIA-->>LGW: 返回订单状态
+    else 意图为售后处理
+        LGW->>ASA: 调用售后处理
+        ASA->>DB: 查询售后政策
+        DB-->>ASA: 返回处理方案
+        ASA-->>LGW: 返回解决方案
+    else 其他意图
+        LGW->>DMA: 使用默认处理
+        DMA-->>LGW: 返回默认响应
+    end
+    
+    LGW-->>DMA: 返回处理结果
+    DMA->>DB: 保存对话记录
+    DMA-->>CA: 返回Agent响应
+    CA-->>U: 返回JSON响应
+    
+    Note over U,DB: 管理后台配置流程
+    U->>CA: PUT /api/agents/{agent_id}/config
+    CA->>DB: 更新Agent配置
+    DB-->>CA: 返回更新结果
+    CA-->>U: 返回配置更新确认
+    
+    Note over U,DB: 会话管理流程
+    U->>CA: GET /api/sessions/{session_id}
+    CA->>DB: 查询会话详情
+    DB-->>CA: 返回会话数据
+    CA-->>U: 返回会话信息

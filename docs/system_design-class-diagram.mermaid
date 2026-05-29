@@ -1,0 +1,131 @@
+classDiagram
+    class BaseAgent {
+        <<abstract>>
+        +str agent_id
+        +str name
+        +str description
+        +bool enabled
+        +dict config
+        +__init__(agent_id: str, name: str, config: dict)
+        +process(input_data: dict) dict
+        +update_config(new_config: dict)
+        +get_status() dict
+    }
+    
+    class IntentRecognitionAgent {
+        +str llm_url
+        +str api_key
+        +str model_version
+        +__init__(config: dict)
+        +process(user_message: str) IntentResult
+        +classify_intent(text: str) str
+        +get_confidence_score() float
+    }
+    
+    class ProductRecommendationAgent {
+        +list product_catalog
+        +__init__(config: dict)
+        +process(user_preferences: dict) list[Product]
+        +search_products(criteria: dict) list[Product]
+        +generate_recommendations(products: list) list[Recommendation]
+    }
+    
+    class OrderInquiryAgent {
+        +str order_api_url
+        +__init__(config: dict)
+        +process(order_query: dict) OrderStatus
+        +get_order_details(order_id: str) Order
+        +get_tracking_info(order_id: str) TrackingInfo
+    }
+    
+    class AfterSalesAgent {
+        +str support_api_url
+        +__init__(config: dict)
+        +process(issue_description: dict) Solution
+        +create_return_request(order_id: str, reason: str) ReturnRequest
+        +get_compensation_options(issue_type: str) list[Compensation]
+    }
+    
+    class DialogueManagementAgent {
+        +LangGraph workflow
+        +dict conversation_context
+        +__init__(config: dict)
+        +process(user_message: str, session_id: str) AgentResponse
+        +route_to_agent(intent: str, context: dict) BaseAgent
+        +update_context(session_id: str, new_context: dict)
+        +get_conversation_summary(session_id: str) str
+    }
+    
+    class LangGraphWorkflow {
+        +StateGraph graph
+        +dict nodes
+        +dict edges
+        +__init__()
+        +add_node(node_id: str, agent: BaseAgent)
+        +add_edge(from_node: str, to_node: str, condition: Callable)
+        +compile() CompiledGraph
+        +invoke(input_data: dict) dict
+    }
+    
+    class ChatSession {
+        +str session_id
+        +str user_id
+        +datetime created_at
+        +datetime updated_at
+        +list[Message] messages
+        +dict context
+        +__init__(session_id: str, user_id: str)
+        +add_message(role: str, content: str)
+        +get_history(limit: int) list[Message]
+        +update_context(new_context: dict)
+    }
+    
+    class AgentConfig {
+        +str agent_id
+        +str llm_url
+        +str api_key
+        +str model_version
+        +dict parameters
+        +bool enabled
+        +__init__(agent_id: str, config: dict)
+        +update(config: dict)
+        +validate() bool
+        +to_dict() dict
+    }
+    
+    class ChatAPI {
+        +FastAPI app
+        +__init__(workflow: LangGraphWorkflow)
+        +chat_endpoint(request: ChatRequest) ChatResponse
+        +stream_chat_endpoint(request: ChatRequest) StreamingResponse
+        +health_check() dict
+    }
+    
+    class AgentConfigAPI {
+        +FastAPI app
+        +__init__(agent_manager: AgentManager)
+        +get_agent_config(agent_id: str) AgentConfig
+        +update_agent_config(agent_id: str, config: AgentConfig) AgentConfig
+        +list_agents() list[AgentConfig]
+        +toggle_agent(agent_id: str, enabled: bool) dict
+    }
+    
+    class SessionAPI {
+        +FastAPI app
+        +__init__(session_manager: SessionManager)
+        +create_session(user_id: str) ChatSession
+        +get_session(session_id: str) ChatSession
+        +delete_session(session_id: str) dict
+        +get_session_history(session_id: str) list[Message]
+    }
+    
+    BaseAgent <|-- IntentRecognitionAgent
+    BaseAgent <|-- ProductRecommendationAgent
+    BaseAgent <|-- OrderInquiryAgent
+    BaseAgent <|-- AfterSalesAgent
+    BaseAgent <|-- DialogueManagementAgent
+    DialogueManagementAgent --> LangGraphWorkflow
+    ChatAPI --> DialogueManagementAgent
+    AgentConfigAPI --> AgentConfig
+    SessionAPI --> ChatSession
+    ChatSession "1" *-- "*" Message
