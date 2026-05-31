@@ -1,10 +1,71 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { Box, TextField, IconButton, Typography, Avatar, Chip, CircularProgress } from '@mui/material'
+import { Box, TextField, IconButton, Typography, Avatar, Chip, InputAdornment } from '@mui/material'
 import SendRoundedIcon from '@mui/icons-material/SendRounded'
 import SmartToyIcon from '@mui/icons-material/SmartToy'
 import PersonIcon from '@mui/icons-material/Person'
+import EmojiEmotionsIcon from '@mui/icons-material/EmojiEmotions'
+import AttachFileIcon from '@mui/icons-material/AttachFile'
 import { sendMessage } from '../services/api'
-import ParticleBackground from './ParticleBackground'
+import ProductCard from './ProductCard'
+import OrderCard from './OrderCard'
+import QuickReply from './QuickReply'
+import TypingIndicator from './TypingIndicator'
+
+function parseMessageContent(content) {
+  const products = []
+  const lines = content.split('\n')
+  let currentProduct = null
+  let cleanText = ''
+
+  for (const line of lines) {
+    const priceMatch = line.match(/价格[：:]\s*¥?\s*([\d.]+)/)
+    const nameMatch = line.match(/^\d+\.\s*(.+)/)
+    const materialMatch = line.match(/材质[：:]\s*(.+)/)
+
+    if (nameMatch && !line.includes('推荐理由')) {
+      if (currentProduct) products.push(currentProduct)
+      currentProduct = { name: nameMatch[1].trim() }
+      continue
+    }
+    if (priceMatch && currentProduct) {
+      currentProduct.price = priceMatch[1]
+      continue
+    }
+    if (materialMatch && currentProduct) {
+      currentProduct.material = materialMatch[1].trim()
+      continue
+    }
+    if (line.includes('推荐理由') && currentProduct) {
+      const reasonMatch = line.match(/推荐理由[：:]\s*(.+)/)
+      if (reasonMatch) currentProduct.reason = reasonMatch[1].trim()
+      continue
+    }
+    cleanText += line + '\n'
+  }
+  if (currentProduct) products.push(currentProduct)
+  return { text: cleanText.trim(), products }
+}
+
+function parseOrderInfo(content) {
+  const orderId = content.match(/订单\s*(\S+)\s*状态/)
+  const product = content.match(/商品[：:]\s*(.+)/)
+  const amount = content.match(/金额[：:]\s*¥?\s*([\d.]+)/)
+  const carrier = content.match(/物流[：:]\s*(.+?)[，,]/)
+  const trackingNo = content.match(/运单号\s*(\S+)/)
+  const eta = content.match(/预计送达[：:]\s*(.+)/)
+  const status = content.match(/状态[：:]\s*(\S+)/)
+
+  if (!orderId) return null
+  return {
+    orderId: orderId[1],
+    product: product?.[1],
+    amount: amount?.[1],
+    carrier: carrier?.[1],
+    trackingNo: trackingNo?.[1],
+    eta: eta?.[1],
+    status: status?.[1] === '已发货' ? 'shipped' : status?.[1] === '已送达' ? 'delivered' : 'pending',
+  }
+}
 
 export default function ChatInterface() {
   const [messages, setMessages] = useState([
@@ -19,171 +80,149 @@ export default function ChatInterface() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
-  const handleSend = async () => {
-    if (!input.trim() || loading) return
-    const userMsg = { role: 'user', content: input }
+  const handleSend = async (text) => {
+    const msg = text || input
+    if (!msg.trim() || loading) return
+    const userMsg = { role: 'user', content: msg }
     setMessages(prev => [...prev, userMsg])
     setInput('')
     setLoading(true)
     try {
-      const result = await sendMessage(input, sessionId)
+      const result = await sendMessage(msg, sessionId)
       if (result.session_id && !sessionId) setSessionId(result.session_id)
       setMessages(prev => [...prev, {
         role: 'assistant', content: result.response,
         agent: result.agent, intent: result.intent
       }])
-    } catch (e) {
+    } catch {
       setMessages(prev => [...prev, {
-        role: 'assistant', content: '抱歉，服务暂时不可用。',
+        role: 'assistant', content: '抱歉，服务暂时不可用，请稍后再试。',
         agent: 'system'
       }])
     } finally { setLoading(false) }
   }
 
-  return (
-    <Box sx={{ height: '100vh', position: 'relative', overflow: 'hidden' }}>
-      <ParticleBackground />
+  const renderMessage = (msg, i) => {
+    const isUser = msg.role === 'user'
+    const { text, products } = isUser ? { text: msg.content, products: [] } : parseMessageContent(msg.content)
+    const order = isUser ? null : parseOrderInfo(msg.content)
 
-      {/* Header */}
-      <Box sx={{
-        position: 'relative', zIndex: 2, p: 2.5,
-        background: 'linear-gradient(135deg, rgba(139,94,60,0.85), rgba(45,24,16,0.9))',
-        backdropFilter: 'blur(20px)',
-        borderBottom: '1px solid rgba(212,165,116,0.3)',
-        display: 'flex', alignItems: 'center', gap: 2,
+    return (
+      <Box key={i} sx={{
+        display: 'flex', justifyContent: isUser ? 'flex-end' : 'flex-start',
+        mb: 2, px: 2,
+        animation: isUser ? 'slideInRight 0.3s ease-out' : 'slideInLeft 0.3s ease-out',
       }}>
-        <Avatar sx={{ bgcolor: '#D4A574', width: 44, height: 44, boxShadow: '0 0 20px rgba(212,165,116,0.5)' }}>
-          <SmartToyIcon />
-        </Avatar>
-        <Box>
-          <Typography variant="h6" sx={{ color: '#fff', fontWeight: 700, letterSpacing: 1 }}>
-            🧣 丝绸坊智能客服
-          </Typography>
-          <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.6)' }}>
-            LangGraph · FastAPI · MiMo AI
-          </Typography>
+        {!isUser && (
+          <Avatar sx={{
+            bgcolor: '#FF5000', mr: 1, width: 36, height: 36,
+            boxShadow: '0 2px 8px rgba(255,80,0,0.25)',
+          }}>
+            <SmartToyIcon sx={{ fontSize: 20 }} />
+          </Avatar>
+        )}
+        <Box sx={{ maxWidth: '75%', display: 'flex', flexDirection: 'column', gap: 1 }}>
+          <Box sx={{
+            p: 1.5, px: 2,
+            borderRadius: isUser ? '16px 16px 4px 16px' : '16px 16px 16px 4px',
+            bgcolor: isUser ? '#FF5000' : '#FFFFFF',
+            color: isUser ? '#FFFFFF' : '#333',
+            border: isUser ? 'none' : '1px solid #F0F0F0',
+            boxShadow: isUser
+              ? '0 2px 8px rgba(255,80,0,0.2)'
+              : '0 1px 4px rgba(0,0,0,0.06)',
+          }}>
+            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.7, fontSize: 14 }}>
+              {text}
+            </Typography>
+            {msg.agent && !isUser && (
+              <Chip label={msg.agent} size="small" sx={{
+                mt: 1, height: 20, fontSize: 10,
+                bgcolor: '#FFF0E6', color: '#FF5000', border: '1px solid #FFDDD0',
+              }} />
+            )}
+          </Box>
+          {products.length > 0 && (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+              {products.map((p, j) => <ProductCard key={j} product={p} />)}
+            </Box>
+          )}
+          {order && <OrderCard order={order} />}
         </Box>
+        {isUser && (
+          <Avatar sx={{
+            bgcolor: '#FF8533', ml: 1, width: 36, height: 36,
+            boxShadow: '0 2px 8px rgba(255,133,51,0.2)',
+          }}>
+            <PersonIcon sx={{ fontSize: 20 }} />
+          </Avatar>
+        )}
       </Box>
+    )
+  }
+
+  return (
+    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: '#F5F5F5' }}>
+      {/* Quick reply bar */}
+      <QuickReply onSelect={handleSend} />
 
       {/* Messages */}
       <Box sx={{
-        position: 'relative', zIndex: 2,
-        height: 'calc(100vh - 160px)', overflow: 'auto', p: 3,
+        flex: 1, overflow: 'auto', py: 2,
         '&::-webkit-scrollbar': { width: 4 },
-        '&::-webkit-scrollbar-thumb': { bgcolor: 'rgba(212,165,116,0.3)', borderRadius: 2 },
+        '&::-webkit-scrollbar-thumb': { bgcolor: 'rgba(0,0,0,0.1)', borderRadius: 2 },
       }}>
-        {messages.map((msg, i) => (
-          <Box key={i} sx={{
-            display: 'flex', justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start',
-            mb: 2, animation: 'fadeIn 0.3s ease-in',
-          }}>
-            {msg.role !== 'user' && (
-              <Avatar sx={{
-                bgcolor: 'rgba(139,94,60,0.8)', mr: 1.5, width: 36, height: 36,
-                boxShadow: '0 0 12px rgba(139,94,60,0.4)',
-                backdropFilter: 'blur(10px)',
-              }}>
-                <SmartToyIcon sx={{ fontSize: 20 }} />
-              </Avatar>
-            )}
-            <Box sx={{
-              maxWidth: '72%', p: 2, borderRadius: msg.role === 'user' ? '18px 18px 4px 18px' : '18px 18px 18px 4px',
-              background: msg.role === 'user'
-                ? 'linear-gradient(135deg, rgba(139,94,60,0.9), rgba(180,120,70,0.85))'
-                : 'rgba(255,255,255,0.08)',
-              backdropFilter: 'blur(20px)',
-              border: msg.role === 'user'
-                ? '1px solid rgba(212,165,116,0.4)'
-                : '1px solid rgba(255,255,255,0.1)',
-              color: '#fff',
-              boxShadow: msg.role === 'user'
-                ? '0 4px 20px rgba(139,94,60,0.3)'
-                : '0 4px 20px rgba(0,0,0,0.2)',
-            }}>
-              <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.7, fontSize: '0.9rem' }}>
-                {msg.content}
-              </Typography>
-              {msg.agent && msg.role !== 'user' && (
-                <Chip
-                  label={msg.agent}
-                  size="small"
-                  sx={{
-                    mt: 1, fontSize: 10, height: 20,
-                    bgcolor: 'rgba(212,165,116,0.15)', color: '#D4A574',
-                    border: '1px solid rgba(212,165,116,0.3)',
-                  }}
-                />
-              )}
-            </Box>
-            {msg.role === 'user' && (
-              <Avatar sx={{
-                bgcolor: 'rgba(212,165,116,0.7)', ml: 1.5, width: 36, height: 36,
-                boxShadow: '0 0 12px rgba(212,165,116,0.3)',
-              }}>
-                <PersonIcon sx={{ fontSize: 20 }} />
-              </Avatar>
-            )}
-          </Box>
-        ))}
-        {loading && (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, pl: 6 }}>
-            <CircularProgress size={18} sx={{ color: '#D4A574' }} />
-            <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.5)', fontStyle: 'italic' }}>
-              小丝正在思考...
-            </Typography>
-          </Box>
-        )}
+        {messages.map(renderMessage)}
+        {loading && <TypingIndicator />}
         <div ref={messagesEndRef} />
       </Box>
 
       {/* Input */}
       <Box sx={{
-        position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 3,
-        p: 2, display: 'flex', gap: 1.5, alignItems: 'center',
-        background: 'linear-gradient(180deg, transparent, rgba(15,15,26,0.95) 30%)',
-        backdropFilter: 'blur(20px)',
+        p: 1.5, display: 'flex', gap: 1, alignItems: 'center',
+        bgcolor: '#FFFFFF', borderTop: '1px solid #F0F0F0',
+        boxShadow: '0 -2px 8px rgba(0,0,0,0.04)',
       }}>
+        <IconButton size="small" sx={{ color: '#999' }}>
+          <EmojiEmotionsIcon sx={{ fontSize: 22 }} />
+        </IconButton>
+        <IconButton size="small" sx={{ color: '#999' }}>
+          <AttachFileIcon sx={{ fontSize: 22 }} />
+        </IconButton>
         <TextField
           fullWidth size="small"
-          placeholder="输入消息..."
+          placeholder="输入您想咨询的问题..."
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+          onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && handleSend()}
           disabled={loading}
           sx={{
             '& .MuiOutlinedInput-root': {
-              color: '#fff',
-              borderRadius: 3,
-              bgcolor: 'rgba(255,255,255,0.06)',
-              border: '1px solid rgba(212,165,116,0.2)',
-              '&:hover': { border: '1px solid rgba(212,165,116,0.4)' },
-              '&.Mui-focused': { border: '1px solid rgba(212,165,116,0.6)' },
-              '& fieldset': { border: 'none' },
+              borderRadius: 3, bgcolor: '#F8F8F8', fontSize: 14,
+              '& fieldset': { borderColor: '#E8E8E8' },
+              '&:hover fieldset': { borderColor: '#FF5000' },
+              '&.Mui-focused fieldset': { borderColor: '#FF5000', borderWidth: 1 },
             },
-            '& .MuiInputBase-input::placeholder': { color: 'rgba(255,255,255,0.3)' },
+          }}
+          InputProps={{
+            endAdornment: (
+              <InputAdornment position="end">
+                <IconButton
+                  onClick={() => handleSend()}
+                  disabled={loading || !input.trim()}
+                  sx={{
+                    bgcolor: '#FF5000', color: '#fff', width: 36, height: 36,
+                    '&:hover': { bgcolor: '#E64500' },
+                    '&.Mui-disabled': { bgcolor: '#F0F0F0', color: '#CCC' },
+                  }}
+                >
+                  <SendRoundedIcon sx={{ fontSize: 18 }} />
+                </IconButton>
+              </InputAdornment>
+            ),
           }}
         />
-        <IconButton
-          onClick={handleSend}
-          disabled={loading || !input.trim()}
-          sx={{
-            bgcolor: 'rgba(139,94,60,0.8)', color: '#fff',
-            width: 44, height: 44,
-            boxShadow: '0 0 20px rgba(139,94,60,0.4)',
-            '&:hover': { bgcolor: 'rgba(180,120,70,0.9)', boxShadow: '0 0 30px rgba(139,94,60,0.6)' },
-            '&.Mui-disabled': { bgcolor: 'rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.2)' },
-          }}
-        >
-          <SendRoundedIcon />
-        </IconButton>
       </Box>
-
-      <style>{`
-        @keyframes fadeIn {
-          from { opacity: 0; transform: translateY(10px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-      `}</style>
     </Box>
   )
 }

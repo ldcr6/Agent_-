@@ -46,11 +46,16 @@ class LangGraphWorkflow:
             raise
 
     async def _initialize_agents(self):
-        self.agents["intent_recognition"] = IntentRecognitionAgent()
-        self.agents["product_recommendation"] = ProductRecommendationAgent()
-        self.agents["order_inquiry"] = OrderInquiryAgent()
-        self.agents["after_sales"] = AfterSalesAgent()
-        self.agents["dialogue_management"] = DialogueManagementAgent()
+        default_config = {
+            "llm_url": "http://localhost:11434/v1",
+            "api_key": "local",
+            "model_version": "qwen2.5:7b"
+        }
+        self.agents["intent_recognition"] = IntentRecognitionAgent(config={**default_config})
+        self.agents["product_recommendation"] = ProductRecommendationAgent(config={**default_config})
+        self.agents["order_inquiry"] = OrderInquiryAgent(config={**default_config})
+        self.agents["after_sales"] = AfterSalesAgent(config={**default_config})
+        self.agents["dialogue_management"] = DialogueManagementAgent(config={**default_config})
         logger.info(f"Initialized {len(self.agents)} agents.")
 
     def _build_graph(self):
@@ -197,5 +202,6 @@ class LangGraphWorkflow:
                 "initialized": getattr(agent, 'initialized', True),
                 "request_count": getattr(agent, 'request_count', 0),
                 "error_count": getattr(agent, 'error_count', 0),
+                "config": getattr(agent, 'config', {}),
             }
         return status
